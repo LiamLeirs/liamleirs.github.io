@@ -1,0 +1,76 @@
+{{- define "main" }}
+
+<div class="custom-home">
+
+    <section class="custom-hero">
+        <img
+            src="/images/profile.png"
+            alt="Liam Leirs"
+            class="custom-profile-image"
+        >
+
+        <h1>Liam Leirs</h1>
+
+        <h2>
+            Data Science & AI · Software Engineering
+        </h2>
+
+        <p class="custom-tagline">
+            Building practical AI, machine learning, and data-driven applications.
+        </p>
+
+        <div class="custom-home-buttons">
+            <a href="/projects/" class="custom-button">Projects</a>
+            <a href="/research/" class="custom-button">Research</a>
+            <a href="/resume/" class="custom-button">Resume</a>
+            <a href="/contact/" class="custom-button">Contact</a>
+        </div>
+    </section>
+
+    <section class="featured-section">
+        <h2>Featured Work</h2>
+
+        <div class="featured-grid">
+
+            <a href="/projects/research-paper-rag/" class="featured-card">
+                <div class="featured-card-content">
+                    <span class="project-type">AI · NLP</span>
+
+                    <h3>Research Paper RAG</h3>
+
+                    <p>
+                        A fully local retrieval-augmented generation system
+                        using E5 embeddings, FAISS, cross-encoder reranking,
+                        and a quantized Qwen language model.
+                    </p>
+
+                    <span class="featured-link">
+                        View project →
+                    </span>
+                </div>
+            </a>
+
+            <a href="/projects/belgian-house-price-predictor/" class="featured-card">
+                <div class="featured-card-content">
+                    <span class="project-type">Machine Learning</span>
+
+                    <h3>Belgian House Price Predictor</h3>
+
+                    <p>
+                        An end-to-end machine learning project covering
+                        data collection, feature engineering, XGBoost,
+                        model interpretation, and interactive inference.
+                    </p>
+
+                    <span class="featured-link">
+                        View project →
+                    </span>
+                </div>
+            </a>
+
+        </div>
+    </section>
+
+</div>
+
+{{- end }}

@@ -1,0 +1,153 @@
+.custom-home {
+    width: 100%;
+}
+
+.custom-hero {
+    min-height: 72vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 3rem 1rem 4rem;
+}
+
+.custom-profile-image {
+    width: 220px;
+    height: 220px;
+    object-fit: cover;
+    border-radius: 50%;
+    margin-bottom: 1.5rem;
+}
+
+.custom-hero h1 {
+    margin: 0;
+    font-size: 2.8rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.custom-hero h2 {
+    margin: 1rem 0 0;
+    font-size: 1.35rem;
+    font-weight: 500;
+    color: var(--secondary);
+}
+
+.custom-tagline {
+    max-width: 620px;
+    margin: 0.9rem auto 0;
+    font-size: 1.05rem;
+    line-height: 1.7;
+    color: var(--secondary);
+}
+
+.custom-home-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.85rem;
+    margin-top: 2rem;
+}
+
+.custom-button {
+    display: inline-block;
+    padding: 0.7rem 1.15rem;
+    border-radius: 8px;
+    background: var(--tertiary);
+    color: var(--primary);
+    text-decoration: none;
+    transition:
+        transform 0.15s ease,
+        background 0.15s ease;
+}
+
+.custom-button:hover {
+    transform: translateY(-2px);
+    background: var(--border);
+}
+
+.featured-section {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 0 1rem 5rem;
+}
+
+.featured-section > h2 {
+    margin-bottom: 1.5rem;
+    font-size: 1.75rem;
+    text-align: center;
+}
+
+.featured-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+}
+
+.featured-card {
+    display: block;
+    padding: 1.6rem;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--entry);
+    color: var(--primary);
+    text-decoration: none;
+    transition:
+        transform 0.2s ease,
+        border-color 0.2s ease;
+}
+
+.featured-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--secondary);
+}
+
+.featured-card h3 {
+    margin: 0.45rem 0 0.75rem;
+    font-size: 1.35rem;
+}
+
+.featured-card p {
+    margin: 0;
+    line-height: 1.65;
+    color: var(--secondary);
+}
+
+.project-type {
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--secondary);
+}
+
+.featured-link {
+    display: inline-block;
+    margin-top: 1.25rem;
+    font-weight: 600;
+}
+
+@media (max-width: 768px) {
+    .custom-hero {
+        min-height: auto;
+        padding-top: 2rem;
+    }
+
+    .custom-profile-image {
+        width: 170px;
+        height: 170px;
+    }
+
+    .custom-hero h1 {
+        font-size: 2.2rem;
+    }
+
+    .custom-hero h2 {
+        font-size: 1.1rem;
+    }
+
+    .featured-grid {
+        grid-template-columns: 1fr;
+    }
+}
