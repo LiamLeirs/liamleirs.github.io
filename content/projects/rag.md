@@ -1,6 +1,5 @@
 ---
 title: "Research Paper RAG"
-date: 2026-08-26
 draft: false
 description: "An end-to-end Retrieval-Augmented Generation system for asking grounded questions across research papers using dense retrieval, reranking, local LLM inference, and citation-aware evaluation."
 tags:
