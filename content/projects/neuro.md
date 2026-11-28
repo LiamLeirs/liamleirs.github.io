@@ -1,7 +1,7 @@
 ---
 title: "Neuro — C++ Deep Learning Library"
 draft: false
-description: "A GPU-first deep learning library written in C++20, featuring a custom reverse-mode automatic differentiation engine, CPU and CUDA backends, a neural network training API, convolutional networks, and SVG training visualization."
+description: "A GPU-first deep learning library written in C++20, featuring a custom reverse-mode automatic differentiation engine, CPU and CUDA backends, a neural network training API, convolutional networks, regularization, data augmentation, learning rate scheduling, and SVG training visualization."
 tags:
   - C++
   - Deep Learning
@@ -23,7 +23,7 @@ I implemented the main framework components myself, including tensor abstraction
 
 The underlying numerical operations are handled by **ArrayFire**, allowing Neuro to execute computations on both CPU and CUDA-compatible GPUs without implementing individual CUDA kernels from scratch.
 
-The latest public release, **v0.2.0**, adds convolutional neural networks, CIFAR-10 support and SVG training visualization, with 992 passing tests on both CPU and CUDA.
+The latest public release, **v0.3.0 — Training & Generalization**, introduces batch normalization, dropout, data augmentation, AdamW, learning rate scheduling and early stopping. The updated CIFAR-10 example achieves **84.09% test accuracy**, compared with 73.24% in v0.2.0.
 
 ---
 
@@ -77,7 +77,9 @@ The tensor API supports:
 - transposition
 - reshaping and dimension reordering
 - differentiable convolution and pooling
-- indexing and slicing
+- indexing, slicing, padding, cropping and flipping
+- batched cropping with independent sample offsets
+- conditional selection and dropout
 - tensor stacking
 - reductions
 - mathematical functions
@@ -214,6 +216,9 @@ The current implementation includes:
 - 2D convolutional layers
 - max, average and global average pooling
 - flattening
+- BatchNorm1D and BatchNorm2D
+- dropout
+- training and evaluation modes
 - sequential model composition
 - parameter registration
 - ReLU and LeakyReLU
@@ -236,10 +241,13 @@ The model's trainable parameters can be passed directly to an optimizer.
 
 ### Optimization and Loss Functions
 
-The current release implements two optimizers:
+The current release implements three optimizers:
 
 - Stochastic Gradient Descent (SGD)
 - Adam
+- AdamW
+
+SGD and Adam support coupled weight decay, while AdamW applies decoupled weight decay. Learning rates can be adjusted without resetting optimizer state.
 
 It also provides three loss functions:
 
@@ -285,6 +293,23 @@ This avoids constructing and transferring a separate tensor for every individual
 
 The general dataset abstraction also provides a default batching implementation, while specialized datasets can override it when a more efficient approach is available.
 
+### Dataset Transforms and Augmentation
+
+The transform API supports normalization, random horizontal flipping and random cropping, with composable pipelines and separate input and target transformations.
+
+```cpp
+TransformDataset train(
+    train_dataset,
+    Compose(
+        RandomCrop(32, 32, 4),
+        RandomHorizontalFlip(0.5),
+        Normalize(mean, stddev)
+    )
+);
+```
+
+A key engineering challenge was preserving efficient batch loading while supporting transformations that require independent random decisions for each image. Batched random cropping constructs gather indices for each sample on the computation backend, avoiding a host-side loop over individual images. TransformDataset uses optimized batch transformations when supported and falls back to sample-wise processing otherwise.
+
 ---
 
 ## Training API
@@ -302,6 +327,9 @@ The Trainer coordinates:
 - epoch-level reporting
 - model evaluation
 - training history
+- per-epoch validation and learning rate tracking
+- learning rate scheduling and early stopping
+- automatic switching between training and evaluation modes
 
 A complete training configuration can be expressed as:
 
@@ -312,10 +340,14 @@ nn::Sequential model(
     nn::Linear(128, 10)
 );
 nn::CrossEntropyLoss criterion;
-Adam optimizer(model.parameters(), 0.001);
+AdamW optimizer(model.parameters(), 0.001);
+CosineAnnealingLR scheduler(optimizer, 50, 1e-5);
+EarlyStopping stopping(PlateauMode::Min, 10);
 Trainer trainer(model, optimizer, criterion);
 trainer.addMetric<metrics::Accuracy>("accuracy");
-trainer.fit(train_loader, 10);
+trainer.setScheduler(scheduler);
+trainer.setEarlyStopping(stopping, "val_loss");
+auto history = trainer.fit(train_loader, val_loader, 50);
 auto results = trainer.evaluate(test_loader);
 ```
 
@@ -324,6 +356,10 @@ The Trainer supports extensible metrics through a common metric interface.
 Custom metrics can be registered using a templated API, while their implementation remains independent of the training loop.
 
 This made the Trainer reusable across different datasets, models, optimizers, loss functions, and evaluation requirements.
+
+The scheduling API supports StepLR, ExponentialLR, CosineAnnealingLR and ReduceLROnPlateau. EarlyStopping can monitor training or validation metrics independently of the scheduler. Both preserve their state across calls to fit, and the Trainer records the stopping epoch in the returned history.
+
+Training and evaluation modes propagate through sequential models, allowing dropout and batch normalization to behave appropriately during training and inference.
 
 ---
 
@@ -378,36 +414,84 @@ In v0.2.0, I extended the tensor and autograd engine to support 2D convolution, 
 
 One of the main engineering challenges was reconciling Neuro's NCHW tensor convention with ArrayFire's column-major layout and convolution conventions. The forward and backward operations must preserve the correct spatial and channel ordering, including when padding, stride and dilation are used.
 
-The CIFAR-10 example combines three convolutional blocks with ReLU and max pooling, followed by a fully connected classifier. It contains 356,810 trainable parameters and was trained for 20 epochs using Adam, a learning rate of 0.001 and a batch size of 128.
+### CIFAR-10: Improving Generalization
+
+The original v0.2.0 CNN reached 73.24% test accuracy and 95.72% online training accuracy. This motivated the next release, which focused on regularization and training infrastructure.
+
+The v0.3.0 model uses three convolutional blocks with batch normalization, ReLU and max pooling, followed by a fully connected classifier with batch normalization and dropout.
+
+| Parameter | Value |
+|---|---:|
+| Training samples | 40,000 |
+| Validation samples | 10,000 |
+| Test samples | 10,000 |
+| Trainable parameters | 357,514 |
+| Optimizer | AdamW |
+| Weight decay | 0.0001 |
+| Initial learning rate | 0.001 |
+| Minimum learning rate | 0.00001 |
+| Scheduler | CosineAnnealingLR |
+| Batch size | 128 |
+| Epochs | 50 |
+| Dropout | 0.5 |
+| Augmentation | Random crop and horizontal flip |
+
+Training uses four of the original CIFAR-10 training batches, with the fifth reserved for validation. The official test batch is held out for final evaluation. Normalization uses reference statistics from the full original training set rather than statistics recomputed from the reduced training split.
+
+### Results
 
 | Model | Test loss | Test accuracy |
-| --- | ---: | ---: |
+|---|---:|---:|
 | MNIST MLP | 0.0815 | 97.57% |
 | MNIST CNN | 0.0351 | 98.82% |
-| CIFAR-10 CNN | 1.3498 | 73.24% |
+| CIFAR-10 CNN (v0.2.0) | 1.3498 | 73.24% |
+| CIFAR-10 CNN (v0.3.0) | 0.4668 | **84.09%** |
 
-These are individual local training runs, not standardized benchmarks. The CIFAR-10 model reached 95.72% online training accuracy in its final epoch, indicating a substantial generalization gap and motivating the next development milestone.
+The updated model correctly classified 8,409 of the 10,000 test images, an improvement of **10.85 percentage points** over the previous release. Final validation accuracy was 84.70%, with a validation loss of 0.4397.
+
+Training took 27 minutes and 16 seconds on an NVIDIA RTX 3070 (8 GB). The experiment demonstrates the integration of Neuro's autograd engine, convolutional layers, regularization, augmentation, optimizer and training utilities.
+
+These are individual local training runs rather than a controlled ablation study or standardized performance benchmark. The architecture, training duration, dataset split and optimization settings differ between releases, so the improvement cannot be attributed to any single feature.
+
+The training curves are available in the [v0.3.0 release notes](https://github.com/LiamLeirs/neuro/releases/tag/v0.3.0).
 
 ---
 
-## Training Visualization
+## Training Visualization and Custom SVG Rendering
 
-I implemented a lightweight SVG rendering layer and a plotting API for inspecting training history without introducing an additional graphics dependency.
+Both plots below were generated directly by Neuro during the CIFAR-10 experiment, using a plotting engine I implemented in C++ rather than an external plotting library.
+
+### Training and Validation Accuracy
+
+![CIFAR-10 training and validation accuracy over 50 epochs](/images/neuro/cifar10_accuracy.svg)
+
+*Training and validation accuracy generated by Neuro's SVG plotting API. The final validation accuracy reaches 84.70%, with 84.09% accuracy on the held-out test set.*
+
+### Training and Validation Loss
+
+![CIFAR-10 training and validation loss over 50 epochs](/images/neuro/cifar10_loss.svg)
+
+*Cross-entropy loss across 50 epochs. The final validation loss is 0.4397, while the held-out test loss is 0.4668.*
+
+### How the plotting engine works
+
+I designed the visualization API around two layers: a low-level SVG document renderer and a higher-level plotting abstraction. The renderer generates SVG markup for drawing primitives such as lines, rectangles, polylines, circles and text. The plotting layer converts numerical series into drawing coordinates and handles axis scaling, tick generation, gridlines, colors, labels and legends.
+
+The API integrates directly with the Trainer's history, so generating a plot requires only a few lines of C++:
 
 ```cpp
-auto history = trainer.fit(train_loader, 20);
-
 neuro::viz::Plot plot;
 plot.addSeries(history, "loss")
-    .title("Training Loss")
+    .addSeries(history, "val_loss")
+    .title("CIFAR-10 Training and Validation Loss")
     .xlabel("Epoch")
     .ylabel("Loss")
-    .save("loss.svg");
+    .save("cifar10_loss.svg");
 ```
 
-The plotting API supports multiple series, automatic axis scaling, tick generation, gridlines, labels and legends. Plots can be exported as SVG or opened in the default viewer on Linux using `show()`.
+The same API supports accuracy, learning rate and arbitrary numerical series. Plots can be saved as scalable vector graphics or opened in the default Linux viewer using `show()`.
 
-Implementing this involved coordinate transformations, numerical tick generation, XML escaping and handling platform-specific display behavior.
+Implementing this involved coordinate transformations, numerical tick generation, XML escaping and platform-specific display behavior. The result is a self-contained visualization component that can export training curves without Python, Matplotlib or an additional plotting dependency.
 
 ---
 
@@ -415,7 +499,7 @@ Implementing this involved coordinate transformations, numerical tick generation
 
 A significant part of the project was dedicated to testing individual framework components.
 
-Neuro currently contains **992 tests**, implemented using GoogleTest.
+Neuro uses GoogleTest to validate numerical operations, framework components and their integration. The test suite has grown substantially since the 992 tests in v0.2.0.
 
 The tests cover:
 
@@ -435,11 +519,15 @@ The tests cover:
 - convolution and pooling, including numerical gradient checks
 - CIFAR-10 loading and image layouts
 - SVG serialization and plotting
+- batch normalization and dropout
+- dataset transforms and batched augmentation
+- weight decay, learning rate schedulers and early stopping
+- validation history and training mode propagation
 - invalid inputs and error handling
 
 Testing automatic differentiation was particularly important because an incorrect gradient can produce plausible-looking training behavior while silently affecting optimization.
 
-The complete test suite passes in Release mode on both CPU and CUDA backends.
+The local regression suite passed before the v0.3.0 release. CPU testing and CUDA build verification are also configured in continuous integration.
 
 ---
 
@@ -473,7 +561,7 @@ The library includes a CMake-based installation and packaging system that export
 After installation, an external CMake project can integrate Neuro using:
 
 ```cmake
-find_package(Neuro 0.2.0 CONFIG REQUIRED)
+find_package(Neuro 0.3.0 CONFIG REQUIRED)
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Neuro::Neuro)
 ```
@@ -489,7 +577,7 @@ Before publishing the first release, I validated:
 - executing automatic differentiation through the installed library
 - training a neural network using the installed library
 
-The library is distributed through GitHub under the MIT License. For v0.2.0, I also verified that an independent CMake consumer could execute convolution and export an SVG plot using the installed package.
+The library is distributed through GitHub under the MIT License. For v0.3.0, I verified that an independent CMake consumer could train a model using batch normalization, dropout, AdamW, cosine learning rate scheduling and early stopping, and export training and validation curves using the installed package.
 
 ---
 
@@ -503,7 +591,8 @@ The current release has several limitations:
 - recurrent and attention-based layers are not yet implemented
 - numerical computation relies on ArrayFire rather than custom CUDA kernels
 - model serialization and checkpointing are not yet supported
-- advanced training features such as dropout and batch normalization are not yet available
+- early stopping retains the model from the stopping epoch rather than restoring the best weights
+- automatic submodule registration and recursive model state management are not yet available
 - formal performance benchmarks against established frameworks have not been conducted
 - the public API remains experimental
 
@@ -515,24 +604,17 @@ Further profiling and benchmarking will be necessary to evaluate the framework's
 
 ## What I Would Improve Next
 
-The next major development milestone, **v0.3.0 — Training & Generalization**, focuses on improving training stability and reducing overfitting.
+The next major development milestone, **v0.4.0 — Model Architecture & Persistence**, focuses on reusable custom model architectures and model state management.
 
-Future improvements include:
+Planned improvements include:
 
-- training and evaluation modes
-- weight decay and AdamW
-- dataset transforms and data augmentation
-- per-epoch validation
-- dropout and batch normalization
-- model serialization and model inspection
-- training checkpoints
-- learning rate schedulers
-- additional optimizers
-- computational graph optimizations
-- reduced CPU-GPU synchronization
-- memory management improvements
-- performance profiling and benchmarking
-- more comprehensive API documentation
+- custom module composition and automatic submodule registration
+- recursive parameter collection and training mode propagation
+- named parameters and buffers
+- reusable residual blocks and a ResNet-18 example
+- model summaries, serialization and training checkpoints
+
+Longer-term improvements include model inspection and explainability, image and feature map visualization, attention mechanisms, computational graph optimization, reduced CPU-GPU synchronization, performance benchmarking and more comprehensive API documentation.
 
 The long-term goal is to gradually extend Neuro while maintaining a tested and reusable foundation.
 
@@ -553,6 +635,9 @@ It involved:
 - understanding column-major memory layouts
 - designing reusable neural network abstractions
 - implementing optimization algorithms and loss functions
+- implementing regularization and batch normalization with distinct training and inference behavior
+- designing efficient batched image augmentation
+- evaluating generalization using separate training, validation and test splits
 - designing extensible interfaces using templates and polymorphism
 - separating data loading from model training
 - validating numerical implementations through unit testing
@@ -575,6 +660,7 @@ The main lesson was that implementing a deep learning framework involves conside
 ## Links
 
 - [View the source code on GitHub](https://github.com/LiamLeirs/neuro)
+- [Neuro v0.3.0 — Training & Generalization](https://github.com/LiamLeirs/neuro/releases/tag/v0.3.0)
 - [Neuro v0.2.0 — CNNs & Basic Visualization](https://github.com/LiamLeirs/neuro/releases/tag/v0.2.0)
 - [Neuro v0.1.0 — Initial Public Release](https://github.com/LiamLeirs/neuro/releases/tag/v0.1.0)
 - [Documentation and getting started](https://github.com/LiamLeirs/neuro#readme)
